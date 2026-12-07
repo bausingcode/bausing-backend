@@ -30,6 +30,19 @@ def _price_kind_from_payload(price_data):
         return PRICE_KIND_CARD
     return PRICE_KIND_TRANSFER
 
+
+# Variante "default" (producto sin atributos reales): según la versión del form se guardó con
+# sku NULL, '' o 'Atributo'. Las tratamos como la misma para poder reasignar pedidos de una
+# variante vieja bloqueada a la nueva al reguardar el producto.
+_DEFAULT_VARIANT_KEYS = {None, '', 'atributo'}
+
+
+def _variant_match_key(sku):
+    key = sku.strip() if isinstance(sku, str) else sku
+    if (key.lower() if isinstance(key, str) else key) in _DEFAULT_VARIANT_KEYS:
+        return '__default__'
+    return key
+
 crm_products_bp = Blueprint('crm_products', __name__)
 
 @crm_products_bp.route('/admin/crm-products', methods=['GET'])
@@ -662,7 +675,7 @@ def complete_crm_product(product_id):
                 )
                 db.session.add(default_variant)
                 db.session.flush()
-                new_variants_by_sku[default_variant.sku] = default_variant
+                new_variants_by_sku[_variant_match_key(default_variant.sku)] = default_variant
 
                 # Crear una opción default
                 default_option = ProductVariantOption(
@@ -756,7 +769,7 @@ def complete_crm_product(product_id):
                     )
                     db.session.add(default_variant)
                     db.session.flush()
-                    new_variants_by_sku[default_variant.sku] = default_variant
+                    new_variants_by_sku[_variant_match_key(default_variant.sku)] = default_variant
 
                     # Crear una opción default para esta variante
                     default_option = ProductVariantOption(
@@ -898,7 +911,7 @@ def complete_crm_product(product_id):
             created_variants = []
             for attr_name, variant_info in variants_dict.items():
                 variant = variant_info['variant']
-                new_variants_by_sku[attr_name] = variant
+                new_variants_by_sku[_variant_match_key(attr_name)] = variant
 
                 # Recopilar todos los precios de todas las opciones de esta variante
                 all_prices = []
@@ -917,7 +930,7 @@ def complete_crm_product(product_id):
         # si el request creó una variante nueva equivalente (mismo sku/attr_name), reasignar las
         # referencias históricas a la nueva y borrar la vieja para no dejar un precio duplicado/desactualizado.
         for old_variant in blocked_variants:
-            new_variant = new_variants_by_sku.get(old_variant.sku)
+            new_variant = new_variants_by_sku.get(_variant_match_key(old_variant.sku))
             if not new_variant or new_variant.id == old_variant.id:
                 # No hay variante nueva equivalente (ej: se borró el atributo del form):
                 # dejamos la vieja intacta para no romper el historial.
